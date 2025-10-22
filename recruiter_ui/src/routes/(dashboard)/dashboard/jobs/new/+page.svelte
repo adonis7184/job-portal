@@ -10,18 +10,30 @@
 		ChevronLeft,
 		Save,
 		Send,
-		X
+		X,
+		AlertCircle,
+		CheckCircle
 	} from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
+	import type { PageData, ActionData } from './$types';
+
+	// Receive data from server-side load function (Svelte 5 runes mode)
+	let { data, form }: { data: PageData; form: ActionData | null | undefined } = $props();
 
 	let currentStep = $state(1);
 	const totalSteps = 6;
+
+	// State for form submission
+	let isSubmitting = $state(false);
 
 	// Form data
 	let formData = $state({
 		// Step 1: Basics
 		jobTitle: '',
 		department: '',
-		employmentType: 'Full-time',
+		companyName: '', // Company name (required)
+		employmentType: 'full-time', // Lowercase to match API
 		experienceLevel: '',
 		positions: 1,
 
@@ -29,7 +41,7 @@
 		country: '',
 		state: '',
 		city: '',
-		workMode: 'On-site',
+		workMode: 'in-office',
 		officeAddress: '',
 
 		// Step 3: Details
@@ -77,7 +89,11 @@
 		'5-10 years',
 		'10+ years'
 	];
-	const workModes = ['On-site', 'Remote', 'Hybrid'];
+	const workModes = [
+		{ value: 'in-office', label: 'In-Office' },
+		{ value: 'remote', label: 'Remote' },
+		{ value: 'hybrid', label: 'Hybrid' }
+	];
 
 	function nextStep() {
 		if (currentStep < totalSteps) {
@@ -113,15 +129,13 @@
 		formData.screeningQuestions = formData.screeningQuestions.filter((_, i) => i !== index);
 	}
 
-	function saveAsDraft() {
-		console.log('Saving as draft...', formData);
-		// API call here
-	}
-
-	function publishJob() {
-		console.log('Publishing job...', formData);
-		// API call here
-	}
+	// Handle form action results
+	$effect(() => {
+		if (form?.success && form?.jobId) {
+			// Redirect to jobs list or job detail page
+			goto(`/dashboard/jobs/`);
+		}
+	});
 </script>
 
 <svelte:head>
@@ -134,6 +148,28 @@
 		<h1 class="text-2xl md:text-3xl font-bold text-gray-900">Post New Job</h1>
 		<p class="text-gray-600 mt-1">Fill in the details to create a new job posting</p>
 	</div>
+
+	<!-- Success/Error Messages -->
+	{#if form?.success}
+		<div class="bg-green-50 border border-green-200 rounded-lg p-4 flex items-start gap-3">
+			<CheckCircle class="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
+			<div>
+				<p class="text-sm font-medium text-green-800">{form.message || 'Success!'}</p>
+				{#if form.warning}
+					<p class="text-sm text-green-700 mt-1">{form.warning}</p>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
+	{#if form?.error}
+		<div class="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+			<AlertCircle class="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+			<div>
+				<p class="text-sm font-medium text-red-800">{form.error}</p>
+			</div>
+		</div>
+	{/if}
 
 	<!-- Progress Steps -->
 	<div class="bg-white rounded-lg border border-gray-200 p-6">
@@ -174,9 +210,20 @@
 		</div>
 	</div>
 
-	<!-- Form Content -->
-	<div class="bg-white rounded-lg border border-gray-200 p-6 md:p-8">
-		{#if currentStep === 1}
+	<!-- Form -->
+	<form
+		method="POST"
+		use:enhance={() => {
+			isSubmitting = true;
+			return async ({ result, update }) => {
+				isSubmitting = false;
+				await update();
+			};
+		}}
+	>
+		<!-- Form Content -->
+		<div class="bg-white rounded-lg border border-gray-200 p-6 md:p-8">
+			{#if currentStep === 1}
 			<!-- Step 1: Job Basics -->
 			<div class="space-y-6">
 				<h2 class="text-xl font-semibold text-gray-900 flex items-center gap-2">
@@ -191,8 +238,24 @@
 						</label>
 						<input
 							type="text"
+							name="title"
 							bind:value={formData.jobTitle}
 							placeholder="e.g., Senior Frontend Developer"
+							required
+							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+						/>
+					</div>
+
+					<div>
+						<label class="block text-sm font-medium text-gray-700 mb-2">
+							Company Name <span class="text-red-500">*</span>
+						</label>
+						<input
+							type="text"
+							name="company_name"
+							bind:value={formData.companyName}
+							placeholder="e.g., Acme Inc."
+							required
 							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 						/>
 					</div>
@@ -203,8 +266,10 @@
 						</label>
 						<input
 							type="text"
+							name="job_role"
 							bind:value={formData.department}
 							placeholder="e.g., Engineering"
+							required
 							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 						/>
 					</div>
@@ -214,11 +279,13 @@
 							Employment Type <span class="text-red-500">*</span>
 						</label>
 						<select
+							name="job_type"
 							bind:value={formData.employmentType}
+							required
 							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 						>
 							{#each employmentTypes as type}
-								<option value={type}>{type}</option>
+								<option value={type.toLowerCase()}>{type}</option>
 							{/each}
 						</select>
 					</div>
@@ -228,7 +295,9 @@
 							Experience Level <span class="text-red-500">*</span>
 						</label>
 						<select
+							name="experience_level"
 							bind:value={formData.experienceLevel}
+							required
 							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 						>
 							<option value="">Select experience level</option>
@@ -244,8 +313,10 @@
 						</label>
 						<input
 							type="number"
+							name="vacancies"
 							bind:value={formData.positions}
 							min="1"
+							required
 							class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 						/>
 					</div>
@@ -266,17 +337,19 @@
 					<div class="grid grid-cols-3 gap-3">
 						{#each workModes as mode}
 							<button
-								onclick={() => (formData.workMode = mode)}
+								type="button"
+								onclick={() => (formData.workMode = mode.value)}
 								class="px-4 py-3 rounded-lg border-2 font-medium text-sm transition-colors {formData.workMode ===
-								mode
+								mode.value
 									? 'border-blue-600 bg-blue-50 text-blue-600'
 									: 'border-gray-300 text-gray-700 hover:border-gray-400'}"
 							>
-								{mode}
+								{mode.label}
 							</button>
 						{/each}
 					</div>
 				</div>
+				<input type="hidden" name="work_mode" bind:value={formData.workMode} />
 
 				<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 					<div>
@@ -316,7 +389,7 @@
 					</div>
 				</div>
 
-				{#if formData.workMode !== 'Remote'}
+				{#if formData.workMode !== 'remote'}
 					<div>
 						<label class="block text-sm font-medium text-gray-700 mb-2">Office Address</label>
 						<textarea
@@ -341,9 +414,11 @@
 						Job Description <span class="text-red-500">*</span>
 					</label>
 					<textarea
+						name="description"
 						bind:value={formData.description}
 						rows="6"
 						placeholder="Describe the role and what the candidate will be doing..."
+						required
 						class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
 					></textarea>
 				</div>
@@ -647,43 +722,50 @@
 		{/if}
 	</div>
 
-	<!-- Navigation Buttons -->
-	<div class="flex items-center justify-between bg-white rounded-lg border border-gray-200 p-4">
-		<button
-			onclick={prevStep}
-			disabled={currentStep === 1}
-			class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-		>
-			<ChevronLeft class="w-4 h-4" />
-			Previous
-		</button>
-
-		<div class="flex items-center gap-3">
+		<!-- Navigation Buttons -->
+		<div class="flex items-center justify-between bg-white rounded-lg border border-gray-200 p-4">
 			<button
-				onclick={saveAsDraft}
-				class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+				type="button"
+				onclick={prevStep}
+				disabled={currentStep === 1}
+				class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
 			>
-				<Save class="w-4 h-4" />
-				Save Draft
+				<ChevronLeft class="w-4 h-4" />
+				Previous
 			</button>
 
-			{#if currentStep < totalSteps}
+			<div class="flex items-center gap-3">
 				<button
-					onclick={nextStep}
-					class="inline-flex items-center gap-2 px-6 py-2 bg-blue-600 rounded-lg text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+					type="submit"
+					formaction="?/saveDraft"
+					disabled={isSubmitting}
+					class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
 				>
-					Next
-					<ChevronRight class="w-4 h-4" />
+					<Save class="w-4 h-4" />
+					{isSubmitting ? 'Saving...' : 'Save Draft'}
 				</button>
-			{:else}
-				<button
-					onclick={publishJob}
-					class="inline-flex items-center gap-2 px-6 py-2 bg-green-600 rounded-lg text-sm font-medium text-white hover:bg-green-700 transition-colors"
-				>
-					<Send class="w-4 h-4" />
-					Publish Job
-				</button>
-			{/if}
+
+				{#if currentStep < totalSteps}
+					<button
+						type="button"
+						onclick={nextStep}
+						class="inline-flex items-center gap-2 px-6 py-2 bg-blue-600 rounded-lg text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+					>
+						Next
+						<ChevronRight class="w-4 h-4" />
+					</button>
+				{:else}
+					<button
+						type="submit"
+						formaction="?/publish"
+						disabled={isSubmitting}
+						class="inline-flex items-center gap-2 px-6 py-2 bg-green-600 rounded-lg text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50 transition-colors"
+					>
+						<Send class="w-4 h-4" />
+						{isSubmitting ? 'Publishing...' : 'Publish Job'}
+					</button>
+				{/if}
+			</div>
 		</div>
-	</div>
+	</form>
 </div>
